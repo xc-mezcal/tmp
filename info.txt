@@ -10,7 +10,9 @@ so you build it once.
 2. Evidence, strongest first:
 
 The TRUNC call itself. A second argument that's a format string means date. An integer means number.
-The expression type. SYSDATE, CURRENT_DATE, TO_DATE(), ADD_MONTHS, LAST_DAY and DATE '...' literals mean date. TO_NUMBER, COUNT, SUM, MONTHS_BETWEEN and numeric literals mean number. Then propagate through expressions: date ± number is a date, and date − date is a number.
+The expression type. SYSDATE, CURRENT_DATE, TO_DATE(), ADD_MONTHS, LAST_DAY and DATE '...' literals mean date. 
+TO_NUMBER, COUNT, SUM, MONTHS_BETWEEN and numeric literals mean number. Then propagate through expressions: 
+date ± number is a date, and date − date is a number.
 PL/SQL declarations. v_dt DATE; and v_amt NUMBER(10,2); are typed in the source, so this is real schema information. %TYPE stays unknown.
 Context. Compared with or BETWEEN a date → date. Used in arithmetic next to a known date → number.
 Alias propagation. If a CTE or subquery defines x AS TRUNC(SYSDATE), then x is a date everywhere it's referenced.
