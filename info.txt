@@ -1,21 +1,19 @@
-It's right, and I'd correct my earlier advice:
+I would say cast(x as date) will be safer, in terms of a future calculatioin like var -/+ number; I don't think timestamp support it ?
 
-Text, not numbers: DEFINE stores text, so don't turn values into int or float.
-&&: it defines the variable on first use, and a later DEFINE can still replace it. "Set once" was too loose.
-Strings and comments: SQL*Plus does substitute inside them. '&dt' is the most common pattern of all, so my note about string literals was wrong.
-NEW_VALUE: it takes the last row's value, not the first.
-Loops: making driver loops something you have to switch on, with a size limit, is better than my default fallback.
-NULL handling: a plain if PARAMS["mode"] == 1 ignores how Oracle treats NULL and empty strings. Fair point.
+Without a schema, the plan becomes local type inference with confidence levels, plus a manual override for whatever stays unknown. 
+Here's how I'd structure it.
 
-One idea that resolves its "hardest risk": split macros into two tiers when converting.
+1. A small type-inference pass. It runs over the parsed SQL before any function rewriting and tags each expression as 
+DATE, NUMBER, STRING or UNKNOWN, with a confidence level. The same pass powers TRUNC, ROUND and the d ± n arithmetic rule,
+so you build it once.
 
-Runtime macros only ever fill values. They stay editable in PARAMS.
-Structural macros appear in an IF, a table or object name, a datatype or a fragment. These get expanded at conversion time and baked into the output.
-For each baked macro, the notebook gets a guard at the top. It checks that PARAMS["mode"] still equals the value used when converting. If it doesn't, the guard raises "reconvert needed."
-That way, editing a structural value can never silently break the generated notebook. You keep the flat PARAMS that GPT prefers, plus a small "baked" list as metadata.
+2. Evidence, strongest first:
 
-On order of work, I agree with its scope table.
-
-Now: the small paired-DEFINE fix.
-Next: the ordered SQL*Plus preprocessor, which is where the two tiers would live.
-Later: a Python control-flow model, only once real scripts show you need it, since most branches can be pre-resolved.
+The TRUNC call itself. A second argument that's a format string means date. An integer means number.
+The expression type. SYSDATE, CURRENT_DATE, TO_DATE(), ADD_MONTHS, LAST_DAY and DATE '...' literals mean date. TO_NUMBER, COUNT, SUM, MONTHS_BETWEEN and numeric literals mean number. Then propagate through expressions: date ± number is a date, and date − date is a number.
+PL/SQL declarations. v_dt DATE; and v_amt NUMBER(10,2); are typed in the source, so this is real schema information. %TYPE stays unknown.
+Context. Compared with or BETWEEN a date → date. Used in arithmetic next to a known date → number.
+Alias propagation. If a CTE or subquery defines x AS TRUNC(SYSDATE), then x is a date everywhere it's referenced.
+DEFINE values. Classify by text pattern: ^-?\d+$ is an integer, ^-?\d*\.\d+$ is a fraction, and something like 2024-01-31 or 31-JAN-24
+is a date string. Usage beats the pattern: TO_DATE('&dt','YYYYMMDD') means &dt is a date string even though it looks like an integer.
+Name heuristics (weak). *_DT, *_DATE, *_TS, *_ON suggest a date. *_AMT, *_QTY, *_PCT, *_CNT suggest a number.
