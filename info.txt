@@ -1,0 +1,27 @@
+Your approach extends well. The key is to treat SQL*Plus the way Oracle does: it is a **text preprocessor that runs before PL/SQL ever sees the code**. So use two layers, not one.
+
+**1. Two kinds of variables, one PARAM**
+- **Macros** (`DEFINE`, `&`, `&&`) are config. They're fixed before execution, so they go in PARAM, for example `PARAM["macro"]["start_dt"]`.
+- **PL/SQL variables** (`DECLARE`, `:=`, `SELECT INTO`) are runtime state. They become plain Python variables, or `PARAM["var"]`, assigned while the script runs.
+- Keep them separate. In Oracle, a macro can never see a PL/SQL value, and your design should keep that rule too.
+
+**2. Don't substitute macros while converting. Sort them by where they appear.**
+- **Value position** (`WHERE dt = '&dt'`): use your resolver placeholder, filled from PARAM at run time.
+- **Identifier position** (`FROM &schema..orders`): same placeholder, but resolve it as raw text with no quoting. Also watch the `..` concatenation rule.
+- **Control position** (`IF &mode = 1 THEN`): PL/SQL branches become Python anyway, so this becomes `if PARAM["macro"]["mode"] == 1:`. You don't need to pre-evaluate it, and you keep the variable live in Databricks.
+- **Code fragment** (`&extra_filter` holding a whole clause): rare. Flag it and template it as text.
+
+**3. Keep the script's order.** Emit each `DEFINE` as a Python assignment at the same point in the script. A redefinition later on then just works. `&&` means "set once, reuse". `&` with no `DEFINE` means "ask the user", so make that a required PARAM key and fail loudly if it's missing.
+
+**4. Edge cases to plan for**
+- `COLUMN x NEW_VALUE m` fills a macro from a query result. That's runtime: `PARAM["macro"]["m"] = spark.sql(...).first()[0]`.
+- `SET DEFINE OFF`, `SET DEFINE ^` and `SET ESCAPE` change the macro character.
+- An `&` inside string literals or comments isn't always a macro.
+- `ACCEPT` and `PROMPT` become Databricks widgets.
+
+**5. Loops**, since you skipped them:
+- A cursor `FOR` loop that does row-by-row DML can usually be rewritten as one set-based `INSERT ... SELECT` or `MERGE`. Spark wants that anyway.
+- If a loop truly can't be set-based, use `for row in spark.sql(...).collect():` with a Python body, but only for small driving sets.
+- `WHILE` or `LOOP ... EXIT WHEN` becomes a Python `while`, with the same variable rules.
+
+In short, the pipeline is: SQL*Plus layer, then a PARAM-aware Python script, with PL/SQL control flow becoming Python control flow. Want me to dig into any piece, such as the loop rewrite patterns or how to classify macro positions?
